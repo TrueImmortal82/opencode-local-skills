@@ -9,7 +9,7 @@ detail and `scripts/` gates, validated by the
 [skill-authoring](https://github.com/TrueImmortal82/open-code-skills) validator
 in `--strict` mode.
 
-## Curated local skills (7)
+## Curated local skills (8)
 
 ### freellmapi — local LLM router runbook
 Operational runbook for a local FreeLLMAPI LLM router on
@@ -18,6 +18,17 @@ Operational runbook for a local FreeLLMAPI LLM router on
 unified `freellmapi-` API key lifecycle, dashboard auth, and opencode
 provider wiring. `scripts/status.js` is a standalone health check
 (server up, key source, provider health, model count) — exit 0/1.
+
+### freellmapi-vl — vision lane through the local router
+Downloads any VL model with `ollama pull` and registers it as a dedicated
+`customProviders` vision lane inside FreeLLMAPI on `127.0.0.1:3001`
+(`supportsVision: true`, bare wire ids, no second port). Includes
+`scripts/pull-vl-model.ps1`, `scripts/register-vl-endpoint.ps1` (immediate
+`/api/keys/custom` plus declarative config for the next boot), and
+`scripts/status.js`. The opencode side uses the `freellmapi-vl` provider with
+`"attachment": true`. The router lists such ids in canonical form
+(`qwen2.5vl:3b` → `qwen2.5vl3b`), so health checks compare ids with
+punctuation stripped; both forms serve chat requests.
 
 ### chat-sliding-window — context layout for long-lived assistants
 The head/pinned/summary/recent/tail window policy for a long-running
@@ -81,6 +92,7 @@ Committed verbatim for durability, each keeping its own `LICENSE.txt`:
 | You need | Skill |
 | --- | --- |
 | "my local LLM router is down", FreeLLMAPI, unified key, keyless providers | `freellmapi` |
+| "скачать VL-модель", vision endpoint, Ollama image model, `qwen2.5vl` | `freellmapi-vl` |
 | assistant forgets the beginning of a long chat, context evict/summarize policy | `chat-sliding-window` |
 | "the assistant's voice changed", sycophancy, "as an AI", model swap drift | `persona-guard` |
 | edit broke unrelated code, huge diff for a small fix, rewrite-from-memory | `repair-not-rewrite` |
@@ -102,6 +114,8 @@ Committed verbatim for durability, each keeping its own `LICENSE.txt`:
 
 ```
 freellmapi/          SKILL.md, scripts/status.js
+freellmapi-vl/       SKILL.md, scripts/{pull-vl-model,register-vl-endpoint}.ps1,
+                     scripts/status.js, config/*.json + *.jsonc
 chat-sliding-window/ SKILL.md, references/window-policy.md
 persona-guard/       SKILL.md, references/persona-file-format.md,
                      references/drift-suite.md
