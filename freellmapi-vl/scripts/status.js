@@ -8,7 +8,10 @@ const path = require('path');
 const fs = require('fs');
 
 const HOME = process.env.HOME || process.env.USERPROFILE || '';
-const REPO = process.env.FREELLMAPI_HOME || path.join(HOME, '.config', 'opencode', 'freellmapi');
+const AETHER = path.join(process.env.LOCALAPPDATA || path.join(HOME, 'AppData', 'Local'), 'AetherAIStudio', 'freellmapi');
+const REPO = process.env.FREELLMAPI_HOME || (fs.existsSync(path.join(AETHER, 'server', 'data', 'freeapi.db'))
+  ? AETHER
+  : path.join(HOME, '.config', 'opencode', 'freellmapi'));
 const GW = process.env.FREELLMAPI_URL || 'http://127.0.0.1:3001';
 const OLLAMA = process.env.VL_OLLAMA_URL || 'http://127.0.0.1:11434';
 const MODELS = (process.env.VL_MODELS || 'qwen2.5vl:3b').split(',').map(s => s.trim()).filter(Boolean);
@@ -58,7 +61,8 @@ async function main() {
   const cat = await getJson(GW + '/v1/models', { Authorization: 'Bearer ' + k.key });
   if (cat.status !== 200) fail('/v1/models status ' + cat.status + ' (use unified key, not dashboard token)');
   const ids = (cat.body.data || []).map(m => m.id);
-  // The catalog canonicalizes ids: qwen2.5vl:3b is listed as qwen2.5vl3b.
+  // The catalog canonicalizes ids: qwen2.5vl:3b is listed as qwen2.5-vl-3b
+  // (older builds: qwen2.5vl3b). Compare with punctuation stripped.
   const wireKey = s => s.toLowerCase().replace(/[^a-z0-9]/g, '');
   const catalogKeys = new Set(ids.map(wireKey));
   const missingWire = MODELS.filter(m => !catalogKeys.has(wireKey(m)));

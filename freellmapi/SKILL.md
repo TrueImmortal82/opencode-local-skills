@@ -1,6 +1,6 @@
 ---
 name: freellmapi
-description: operational runbook for the local FreeLLMAPI LLM router — the server on 127.0.0.1:3001, cloned into ~/.config/opencode/freellmapi, that auto-seeds keyless providers (aihorde/kilo/ovh) via declarative config (FREEAPI_CONFIG_PATH), supplies a unified API key (FREELLMAPI_API_KEY, freellmapi- prefix), exposes dashboard APIs for auth and key import, and provides the freellmapi/auto model to opencode. Use when starting, debugging, or extending FreeLLMAPI; when freellmapi/auto fails (401/404/429); when adding provider keys (Groq, Cerebras, Google); or when the unified key or FREEAPI_CONFIG_PATH is lost. Not for the open-code-skills repo, or generic OpenAI client config.
+description: operational runbook for the local FreeLLMAPI LLM router — the server on 127.0.0.1:3001, running from the AetherAIStudio install at %LOCALAPPDATA%\\AetherAIStudio\\freellmapi (legacy clone at ~/.config/opencode/freellmapi), that serves keyless providers (aihorde/kilo/ovh and others), supplies a unified API key (FREELLMAPI_API_KEY, freellmapi- prefix), exposes dashboard APIs for auth and key import, and provides the freellmapi/auto model to opencode. Use when starting, debugging, or extending FreeLLMAPI; when freellmapi/auto fails (401/404/429); when adding provider keys (Groq, Cerebras, Google); or when the unified key or FREEAPI_CONFIG_PATH is lost. Not for the open-code-skills repo, or generic OpenAI client config.
 license: MIT
 ---
 
@@ -8,26 +8,37 @@ license: MIT
 
 Runbook for the local FreeLLMAPI router on this machine: how it is wired into
 opencode, what runs where, the dashboard API, and the traps that cost time.
-Everything below was verified live on 2026-10-17; if an endpoint disagrees,
-the server source under `~/.config/opencode/freellmapi/server/src/` is truth.
+Live state verified on 2026-12-06: the process on `:3001` is the AetherAIStudio
+install, not the legacy clone. If an endpoint disagrees, the source under
+`%LOCALAPPDATA%\AetherAIStudio\freellmapi\server\src\` is truth.
 
 ## Layout (what lives where)
 
 | Path | What |
 | --- | --- |
-| `~/.config/opencode/freellmapi/` | git clone of github.com/tashfeenahmed/freellmapi (workspaces: server, cli, client) |
-| `~/.config/opencode/freellmapi/server/data/freeapi.db` | SQLite state: keys, models, settings, sessions |
-| `~/.config/opencode/freellmapi-integration/start-server.ps1` | idempotent server launcher (checks `/livez`, builds dist if missing, Start-Process hidden) |
-| `~/.config/opencode/freellmapi-integration/bootstrap.ps1` | dashboard auth (setup/login), imports `provider-keys.env` via `/api/keys/import`, setx's the unified key |
-| `~/.config/opencode/freellmapi-integration/config.json` | declarative boot config: keyless platforms (see below) |
-| `~/.config/opencode/freellmapi-integration/provider-keys.env` | user's real provider keys (template: `provider-keys.env.example`) |
-| `~/.config/opencode/freellmapi-integration/dashboard-creds.json` | dashboard account email+password created on first run |
-| `~/.config/opencode/freellmapi-integration/logs/server-*.log` | server stdout/stderr |
+| `%LOCALAPPDATA%\AetherAIStudio\freellmapi\` | **active** checkout, started by AetherAIStudio (`launcher.js` → `ensureLocalFreeLlm`) |
+| `%LOCALAPPDATA%\AetherAIStudio\freellmapi\server\data\freeapi.db` | **active** SQLite state: keys, models, settings, sessions |
+| `%LOCALAPPDATA%\AetherAIStudio\freellmapi\.env` | boot env: `ENCRYPTION_KEY`, `PORT=3001`, `HOST=127.0.0.1` |
+| `%LOCALAPPDATA%\AetherAIStudio\freellmapi.log` | stdout/stderr of the active server |
+| `%LOCALAPPDATA%\AetherAIStudio\launcher.js` | starts the active server when port 3001 is closed |
+| `~/.config/opencode/freellmapi/` | legacy clone (source reference, **not** the live DB) |
+| `~/.config/opencode/freellmapi/server/data/freeapi.db` | legacy DB with a different unified key — do not sync from it |
+| `~/.config/opencode/freellmapi-integration/start-server.ps1` | legacy launcher; scheduled task `freellmapi-server` still points here |
+| `~/.config/opencode/freellmapi-integration/bootstrap.ps1` | legacy dashboard bootstrap (setup/login, key import) |
+| `~/.config/opencode/freellmapi-integration/config.json` | declarative boot config for the legacy clone only |
+| `~/.config/opencode/freellmapi-integration/dashboard-creds.json` | dashboard account for the legacy instance |
+| `~/.config/opencode/freellmapi-integration/aether-dashboard-creds.json` | dashboard account + session for the live Aether instance (created 2026-12-06) |
 | `~/.config/opencode/opencode.jsonc` | provider entry `freellmapi` with model `auto` |
 | `scripts/status.js` (this skill) | health check: liveness, key source, providers, catalog count |
 
+The live server on `:3001` runs from the AetherAIStudio tree and reads that DB.
+The legacy `freellmapi-server` task is still registered, but `start-server.ps1`
+probes `/livez` first and exits when Aether already holds the port; if Aether is
+down it would start the legacy clone with a different key.
+
 Run `node "~/.config/opencode/skills/freellmapi/scripts/status.js"` to get the
-whole state in five lines. Exit 0 = healthy, 1 = server or key problem.
+whole state in a handful of lines. The script auto-detects the active Aether install and
+falls back to the legacy clone. Exit 0 = healthy, 1 = server or key problem.
 
 ## How it is wired into opencode
 
@@ -37,14 +48,22 @@ whole state in five lines. Exit 0 = healthy, 1 = server or key problem.
 - To use it, the user selects model `freellmapi/auto` in opencode. The top-level
   `model` is intentionally NOT forced to freellmapi (user keeps their other
   providers as default).
-- `FREELLMAPI_API_KEY` and `FREEAPI_CONFIG_PATH` are **user-level env vars**
-  (set via `setx`). setx only reaches NEW processes — an already-running
-  opencode does not see them; restart required after the first bootstrap.
+- `FREELLMAPI_API_KEY` is a **user-level env var** (set via `setx`), and so is
+  `FREEAPI_CONFIG_PATH` — but the latter only feeds the legacy clone. setx
+  reaches only NEW processes; an already-running opencode keeps the old key.
+  Restart opencode after changing the key.
 
 ## Keyless auto-seed (the "it pulls itself" part)
 
-`config.json` is applied on **every boot** via `FREEAPI_CONFIG_PATH`
-(`applyDeclarativeConfigFromEnv` in server `main()`):
+Two different seeding paths, one per install:
+
+- **Active AetherAIStudio install** — the provider rows already live in its DB
+  (7 seeded providers plus the custom VL endpoint as of 2026-12-06: aihorde,
+  kilo, ovh and others). It is started
+  by the Aether launcher, which does not export `FREEAPI_CONFIG_PATH`; do not
+  expect that env var to describe the live instance.
+- **Legacy clone** — `config.json` is applied on **every boot** via
+  `FREEAPI_CONFIG_PATH` (`applyDeclarativeConfigFromEnv` in server `main()`):
 
 ```json
 { "keys": [ { "platform": "aihorde" }, { "platform": "kilo" }, { "platform": "ovh" } ] }
@@ -68,11 +87,16 @@ rate_limited is normal for kilo/ovh and the router falls over to the next.
 - Format `freellmapi-<48 hex>`. Stored in the `settings` table of freeapi.db
   (`key = 'unified_api_key'`) — readable without the dashboard:
   `SELECT value FROM settings WHERE key='unified_api_key'`.
+- **Each install has its own key.** The AetherAIStudio DB and the legacy clone
+  DB disagree; a key copied from the wrong DB gives
+  `401 {"message":"Invalid API key"}` while `/livez` still answers 200.
+  Always read the key from the DB of the process that owns port 3001.
 - Read over HTTP: `GET /api/settings/api-key` with a dashboard Bearer token.
 - Regenerate: `POST /api/settings/api-key/regenerate` (invalidates old key and
   the env var — re-setx).
 - Bootstrap writes it to user env `FREELLMAPI_API_KEY`; that is what
-  opencode's `{env:FREELLMAPI_API_KEY}` resolves to.
+  opencode's `{env:FREELLMAPI_API_KEY}` resolves to. After re-setx, a running
+  opencode keeps the old value — restart it.
 
 ## Dashboard auth (for script access)
 
@@ -99,15 +123,34 @@ Admin API auth = `Authorization: Bearer <dashboard token>` (30-day sessions).
    "file=@..."` from PowerShell; Invoke-WebRequest has no `-Form` in 5.1).
 3. Re-run is idempotent: existing (platform,label) rows are updated in place.
 
+`bootstrap.ps1` belongs to the **legacy** clone. To add keys to the active
+AetherAIStudio instance, call the same `POST /api/keys/import` (or
+`POST /api/keys`) against `http://127.0.0.1:3001` with a dashboard Bearer
+token from **that** instance; its dashboard credentials are separate and not
+in `dashboard-creds.json`.
+
 Free key sources: Groq console.groq.com/keys, Cerebras cloud.cerebras.ai,
 Google AI Studio, Mistral console, Cohere dashboard, NVIDIA build.nvidia.com.
 
 ## Auto-start
 
-Scheduled task `freellmapi-server` runs `start-server.ps1` at logon
-(registered 2026-10-17, RunLevel limited). The script is idempotent: if
-`/livez` answers it exits 0 immediately. Server process: `node dist/index.js`
-hidden, cwd = `server/` (the DB path is `__dirname`-relative, so cwd is safe).
+The live server is started by AetherAIStudio: `launcher.js` calls
+`ensureLocalFreeLlm` and spawns
+`runtime\\node\\node.exe freellmapi\\server\\dist\\index.js` when port 3001
+is closed. Its stdout goes to `freellmapi.log` in the Aether root.
+
+The scheduled task `freellmapi-server` (registered 2026-10-17, RunLevel
+limited) still runs the legacy `start-server.ps1` at logon. That script is
+idempotent: if `/livez` answers it exits 0 immediately, so it normally yields
+to Aether. If Aether is not running, the task starts the **legacy** clone with
+a different DB and key — check the process path before trusting a 401.
+
+Identify the live process:
+
+```powershell
+(Get-NetTCPConnection -LocalPort 3001 -State Listen).OwningProcess |
+  ForEach-Object { (Get-CimInstance Win32_Process -Filter "ProcessId=$_").CommandLine }
+```
 
 ## Wire model IDs vs opencode refs
 
@@ -123,6 +166,8 @@ Two different naming systems — mixing them gives 404 "not in the catalog":
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
+| `401 {"message":"Invalid API key"}` on `/v1/models` while `/livez` is 200 | `FREELLMAPI_API_KEY` holds the key from the other install's DB (legacy clone vs AetherAIStudio) | read `unified_api_key` from the DB of the process owning :3001, re-setx it, restart opencode |
+| edits to `config.json` have no effect on the live server | the live server is the Aether install; it never reads `FREEAPI_CONFIG_PATH` | register through the dashboard API on :3001, or edit the Aether DB |
 | `desktop_signin_forbidden` 403 on `/api/auth/desktop-session` | server lacks `FREEAPI_DESKTOP=1` env | use setup/login flow; do not start plain server with that flag just to reuse the desktop path |
 | model 404 "not in the catalog" with `kilo/kilo-auto` | wire ids have no platform prefix | use `kilo-auto`; list live ids from `GET /v1/models` |
 | `$env:FREELLMAPI_API_KEY` empty right after `setx` | setx writes to the registry; current process tree never sees it | restart the consumer (opencode), or set the session var explicitly |
@@ -135,16 +180,22 @@ Two different naming systems — mixing them gives 404 "not in the catalog":
 ## Quick recovery
 
 ```powershell
-# is anything alive?
+# is anything alive, and does the env key match the live DB?
 node "$env:USERPROFILE\.config\opencode\skills\freellmapi\scripts\status.js"
 
-# bring the server up (idempotent)
-& "$env:USERPROFILE\.config\opencode\freellmapi-integration\start-server.ps1"
+# who owns :3001? (Aether install vs legacy clone)
+(Get-NetTCPConnection -LocalPort 3001 -State Listen).OwningProcess |
+  ForEach-Object { (Get-CimInstance Win32_Process -Filter "ProcessId=$_").CommandLine }
 
-# re-auth + import keys + refresh the env key
-& "$env:USERPROFILE\.config\opencode\freellmapi-integration\bootstrap.ps1"
+# start the active server the way the desktop app does
+node "$env:LOCALAPPDATA\AetherAIStudio\launcher.js"
 ```
 
-If the unified key was regenerated, bootstrap (or a manual
-`GET /api/settings/api-key` + `setx`) restores the env var; then restart
-opencode.
+If the env key and the live DB disagree, re-set it from the active DB and
+restart opencode:
+
+```powershell
+$db = "$env:LOCALAPPDATA\AetherAIStudio\freellmapi\server\data\freeapi.db"
+$key = node -e "const D=require('$env:LOCALAPPDATA/AetherAIStudio/freellmapi/node_modules/better-sqlite3');const d=new D(process.argv[1],{readonly:true});console.log(d.prepare(\"SELECT value FROM settings WHERE key='unified_api_key'\").get().value)" $db
+[Environment]::SetEnvironmentVariable('FREELLMAPI_API_KEY', $key, 'User')
+```

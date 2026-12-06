@@ -13,11 +13,12 @@ in `--strict` mode.
 
 ### freellmapi — local LLM router runbook
 Operational runbook for a local FreeLLMAPI LLM router on
-`127.0.0.1:3001`: server boot via the repo's declarative config
-(`FREEAPI_CONFIG_PATH`), keyless provider seeding (aihorde / kilo / ovh),
-unified `freellmapi-` API key lifecycle, dashboard auth, and opencode
-provider wiring. `scripts/status.js` is a standalone health check
-(server up, key source, provider health, model count) — exit 0/1.
+`127.0.0.1:3001`, live from the AetherAIStudio install (legacy clone kept
+for reference): install detection, keyless provider seeding (aihorde / kilo
+/ ovh), unified `freellmapi-` API key lifecycle (each install has its own
+DB and key), dashboard auth, and opencode provider wiring.
+`scripts/status.js` is a standalone health check (server up, which install
+owns the port, env-vs-DB key match, provider health, model count) — exit 0/1.
 
 ### freellmapi-vl — vision lane through the local router
 Downloads any VL model with `ollama pull` and registers it as a dedicated
@@ -27,8 +28,9 @@ Downloads any VL model with `ollama pull` and registers it as a dedicated
 `/api/keys/custom` plus declarative config for the next boot), and
 `scripts/status.js`. The opencode side uses the `freellmapi-vl` provider with
 `"attachment": true`. The router lists such ids in canonical form
-(`qwen2.5vl:3b` → `qwen2.5vl3b`), so health checks compare ids with
-punctuation stripped; both forms serve chat requests.
+(`qwen2.5vl:3b` → `qwen2.5-vl-3b` on the current build, `qwen2.5vl3b` on
+older ones), so health checks compare ids with punctuation stripped; both
+forms serve chat requests.
 
 ### chat-sliding-window — context layout for long-lived assistants
 The head/pinned/summary/recent/tail window policy for a long-running

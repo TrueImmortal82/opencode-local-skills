@@ -4,7 +4,7 @@ param(
   [string]$Label = 'ollama-vl',
   [string]$GatewayUrl = 'http://127.0.0.1:3001',
   [string]$ConfigPath = (Join-Path $env:USERPROFILE '.config\opencode\freellmapi-integration\config.json'),
-  [string]$CredsPath = (Join-Path $env:USERPROFILE '.config\opencode\freellmapi-integration\dashboard-creds.json')
+  [string]$CredsPath = $(if (Test-Path (Join-Path $env:USERPROFILE '.config\opencode\freellmapi-integration\aether-dashboard-creds.json')) { Join-Path $env:USERPROFILE '.config\opencode\freellmapi-integration\aether-dashboard-creds.json' } else { Join-Path $env:USERPROFILE '.config\opencode\freellmapi-integration\dashboard-creds.json' })
 )
 $ErrorActionPreference = 'Stop'
 
@@ -25,7 +25,8 @@ function Get-DashboardToken {
   }
 }
 
-# 1. Merge into declarative config so the provider survives a router restart.
+# 1. Merge into the legacy declarative config. The live Aether instance ignores
+# this file; step 2 (the dashboard API) is what registers the endpoint there.
 if (Test-Path -LiteralPath $ConfigPath) {
   $cfg = Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
 } else {
