@@ -162,6 +162,31 @@ Two different naming systems — mixing them gives 404 "not in the catalog":
 - The DB `models` table stores `(platform, model_id)` separately — that split
   is internal, never wire-facing.
 
+## Catalog hygiene (dead models / dead providers)
+
+The catalog ships ~330 entries for ~46 platforms; only the platforms with an
+enabled `api_keys` row can actually route. Everything else answers
+`503 no_providers_configured` and only clutters `/v1/models` and the picker.
+
+```powershell
+# audit + disable: unkeyed platforms and AI Horde models with 0 workers
+node "$env:USERPROFILE\.config\opencode\skills\freellmapi\scripts\prune-dead-models.js" --dry-run
+node "$env:USERPROFILE\.config\opencode\skills\freellmapi\scripts\prune-dead-models.js"
+```
+
+- A disable is **durable**: catalog sync computes `enabled = catalog-enabled
+  AND row-enabled`, so a 12-hourly catalog refresh does not resurrect the row.
+- The routing chain (`fallback_config`) keeps its own switch, but both chain
+  queries filter `models.enabled = 1`, so the row switch is enough.
+- Every run writes `~/.config/opencode/freellmapi-integration/pruned-models-*.json`
+  first; re-enable rows with `UPDATE models SET enabled = 1 WHERE id IN (...)`.
+- Verify the effective list with `GET /v1/models?available=1` (slug ids) —
+  bare `GET /v1/models` returns the full catalog, disabled rows included.
+- AI Horde is keyless and its models come and go with volunteer workers; prune
+  with `--no-horde` if you want to keep them all.
+- A model missing from the catalog always answers `404 "not in the catalog"`.
+  Check every static id in `opencode.jsonc` against the DB before shipping it.
+
 ## Traps (paid for in the 2026-10-17 setup session)
 
 | Symptom | Cause | Fix |
@@ -171,6 +196,7 @@ Two different naming systems — mixing them gives 404 "not in the catalog":
 | `desktop_signin_forbidden` 403 on `/api/auth/desktop-session` | server lacks `FREEAPI_DESKTOP=1` env | use setup/login flow; do not start plain server with that flag just to reuse the desktop path |
 | model 404 "not in the catalog" with `kilo/kilo-auto` | wire ids have no platform prefix | use `kilo-auto`; list live ids from `GET /v1/models` |
 | `$env:FREELLMAPI_API_KEY` empty right after `setx` | setx writes to the registry; current process tree never sees it | restart the consumer (opencode), or set the session var explicitly |
+| `status.js` says the env key matches, opencode still answers `401 Invalid API key` | the app inherited the env at launch; a later `setx` does not reach it | fully quit and relaunch the desktop app; confirm with a request from the new process tree |
 | harness reports `ChildProcess.kill` when a script Start-Process's the server | the redirected-output handles keep the child tree "alive" from the harness's view; the server itself survives detached | run launcher scripts and tolerate the kill message; verify with `/livez`, not with the exit code |
 | `Invalid or unexpected token` on `.mjs` with `require` in it | the skills tree resolves as ESM (nearest package scope); `require` is undefined, TS `as` is a syntax error | status script is `status.js` (CJS); keep skill scripts CJS or add a `package.json` with `"type":"commonjs"` |
 | `Out-File -Encoding UTF8` produces a BOM that breaks `node` | PowerShell 5.1 UTF8 always writes BOM | write BOM-less via `[System.IO.File]::WriteAllText($p,$s,(New-Object System.Text.UTF8Encoding($false)))` |

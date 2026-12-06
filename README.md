@@ -18,7 +18,9 @@ for reference): install detection, keyless provider seeding (aihorde / kilo
 / ovh), unified `freellmapi-` API key lifecycle (each install has its own
 DB and key), dashboard auth, and opencode provider wiring.
 `scripts/status.js` is a standalone health check (server up, which install
-owns the port, env-vs-DB key match, provider health, model count) — exit 0/1.
+owns the port, env-vs-DB key match, provider health, model count) - exit 0/1.
+`scripts/prune-dead-models.js` disables catalog rows on unkeyed platforms and
+AI Horde models with zero workers, with a JSON backup and a `--dry-run` mode.
 
 ### freellmapi-vl — vision lane through the local router
 Downloads any VL model with `ollama pull` and registers it as a dedicated
@@ -115,7 +117,7 @@ Committed verbatim for durability, each keeping its own `LICENSE.txt`:
 ## Layout
 
 ```
-freellmapi/          SKILL.md, scripts/status.js
+freellmapi/          SKILL.md, scripts/{status,prune-dead-models}.js
 freellmapi-vl/       SKILL.md, scripts/{pull-vl-model,register-vl-endpoint}.ps1,
                      scripts/status.js, config/*.json + *.jsonc
 chat-sliding-window/ SKILL.md, references/window-policy.md
